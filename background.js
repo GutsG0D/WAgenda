@@ -5,7 +5,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const lista = result.mensagensPendentes;
       lista.push(msgData);
       chrome.storage.local.set({ mensagensPendentes: lista }, () => {
-        chrome.alarms.create(msgData.id, { when: msgData.tempo });
         sendResponse({ status: "ok" });
       });
     });
@@ -19,9 +18,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         lista.push(msg);
       });
       chrome.storage.local.set({ mensagensPendentes: lista }, () => {
-        msgsData.forEach((msg) => {
-          chrome.alarms.create(msg.id, { when: msg.tempo });
-        });
         sendResponse({ status: "ok" });
       });
     });

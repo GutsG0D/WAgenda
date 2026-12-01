@@ -14,19 +14,16 @@ function processarFila() {
   roboTrabalhando = true;
 
   chrome.storage.local.get({ mensagensPendentes: [] }, (result) => {
-    const agora = Date.now();
-    const devidas = result.mensagensPendentes.filter(
-      (item) => item.tempo <= agora + 5000,
-    );
+    const pendentes = [...(result.mensagensPendentes || [])];
 
-    if (devidas.length === 0) {
+    if (pendentes.length === 0) {
       roboTrabalhando = false;
       return;
     }
 
-    devidas.sort((a, b) => a.tempo - b.tempo);
+    pendentes.sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0));
 
-    const tarefaAtual = devidas[0];
+    const tarefaAtual = pendentes[0];
     mostrarBloqueador(
       tarefaAtual.nome,
       tarefaAtual.agendador,
@@ -62,7 +59,13 @@ function processarFila() {
   });
 }
 
-function iniciarFluxoDeEnvio(tarefa, finalizar) {
+function iniciarFluxoDeEnvio(tarefa, finalizarCallback) {
+  let jaFinalizado = false;
+  const finalizar = () => {
+    if (jaFinalizado) return;
+    jaFinalizado = true;
+    finalizarCallback();
+  };
   const { nome, telefone, mensagem, anexo } = tarefa;
 
   // Garante aba principal de conversas
@@ -80,22 +83,32 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
       document.querySelector('span[data-icon="chat"]')?.closest("button");
     if (btn) btn.click();
 
-    setTimeout(() => {
-      // Localiza o painel Nova Conversa (drawer) aberto
-      const drawer =
-        document.querySelector('div[data-testid="new-chat-drawer"]') ||
-        document.querySelector('div[data-testid="chat-list-search-container"]')?.closest('div[tabindex="-1"]') ||
-        document;
+    // Aguarda o drawer de "Nova Conversa" aparecer via polling (até ~5s / 25 tentativas)
+    let tentativasDrawer = 0;
+    const pollingDrawer = setInterval(() => {
+      tentativasDrawer++;
 
-      // Campo de busca específico do drawer de Nova Conversa
+      const drawer = document.querySelector('div[data-testid="new-chat-drawer"]');
+
+      // Ainda aguardando o drawer abrir
+      if (!drawer && tentativasDrawer < 25) return;
+
+      clearInterval(pollingDrawer);
+
+      if (!drawer) {
+        console.warn("[WAgenda] Drawer 'Nova Conversa' não abriu no tempo esperado. Abortando.");
+        return finalizar();
+      }
+
+      // Campo de busca garantidamente dentro do drawer correto (Nova Conversa)
       const search =
         drawer.querySelector('div[data-testid="chat-list-search-container"] input') ||
         drawer.querySelector('input[data-tab="3"]') ||
         drawer.querySelector('input[role="textbox"]') ||
-        document.querySelector('div[data-testid="new-chat-drawer"] input');
+        drawer.querySelector('input');
 
       if (!search) {
-        console.warn("[WAgenda] Campo de busca não encontrado.");
+        console.warn("[WAgenda] Campo de busca não encontrado dentro do drawer de Nova Conversa.");
         return finalizar();
       }
 
@@ -112,49 +125,96 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
         telDigitos && telDigitos.length >= 8 ? telDigitos : nome || "";
       simularDigitacao(search, termoBusca);
 
+      function isItemValido(item) {
+        if (!item) return false;
+        if (item.querySelector('[data-testid="section-header"]')) return false;
+        const cardText = (item.textContent || "").toLowerCase().trim();
+        if (!cardText) return false;
+        if (
+          cardText.includes("arquivadas") ||
+          cardText.includes("archived") ||
+          cardText.includes("procurando") ||
+          cardText.includes("searching") ||
+          cardText.includes("carregando") ||
+          cardText.includes("loading")
+        ) {
+          return false;
+        }
+        return (
+          item.getAttribute("role") === "button" ||
+          Boolean(
+            item.querySelector(
+              'div[role="button"], div[data-testid="cell-frame-container"]',
+            ),
+          )
+        );
+      }
+
+      // Função auxiliar: clica no elemento interativo dentro do card (evitando botão "Adicionar aos contatos")
+      function clicarCard(card) {
+        const roleBtn =
+          card.getAttribute("role") === "button"
+            ? card
+            : card.querySelector('div[role="button"]');
+        const cellFrame =
+          card.getAttribute("data-testid") === "cell-frame-container"
+            ? card
+            : card.querySelector('div[data-testid="cell-frame-container"]');
+        const spanTitle =
+          card.querySelector('[data-testid="cell-frame-title"] span[title]') ||
+          card.querySelector("span[title]") ||
+          card.querySelector('span[dir="auto"]');
+
+        const alvoPrincipal = roleBtn || cellFrame || spanTitle || card;
+        alvoPrincipal.scrollIntoView?.({ block: "nearest" });
+        simularClique(alvoPrincipal, "Contato Principal");
+
+        // Fallback: se o drawer continuar aberto após 900ms, tenta clicar no título/cellFrame
+        setTimeout(() => {
+          const drawerAindaAberto = document.querySelector(
+            'div[data-testid="new-chat-drawer"]',
+          );
+          if (drawerAindaAberto) {
+            const alvoFallback =
+              (spanTitle && spanTitle !== alvoPrincipal && spanTitle) ||
+              (cellFrame && cellFrame !== alvoPrincipal && cellFrame) ||
+              card;
+            simularClique(alvoFallback, "Contato Fallback");
+          }
+        }, 900);
+      }
+
       // Aguarda 1s para o WhatsApp filtrar a lista com os termos digitados
       setTimeout(() => {
         let tentativas = 0;
         const polling = setInterval(() => {
           tentativas++;
           const currentDrawer =
-            document.querySelector('div[data-testid="new-chat-drawer"]') ||
-            document;
-          const listItems = currentDrawer.querySelectorAll(
-            'div[data-testid^="list-item"]',
+            document.querySelector('div[data-testid="new-chat-drawer"]') || drawer;
+          const listItems = Array.from(
+            currentDrawer.querySelectorAll(
+              'div[data-testid^="list-item"], div[data-testid="cell-frame-container"][role="button"]',
+            ),
+          ).filter(
+            (el) =>
+              el.getAttribute("data-testid")?.startsWith("list-item") ||
+              !el.closest('div[data-testid^="list-item"]'),
           );
+          const itensValidos = listItems.filter(isItemValido);
           console.log(
-            `[WAgenda] Busca "${termoBusca}" tentativa ${tentativas}: ${listItems.length} resultados filtrados`,
+            `[WAgenda] Busca "${termoBusca}" tentativa ${tentativas}: ${itensValidos.length} válidos (${listItems.length} totais)`,
           );
 
-          if (listItems.length === 0 && tentativas < 15) return;
+          if (itensValidos.length === 0 && tentativas < 25) return;
 
           clearInterval(polling);
 
-          // Função auxiliar: clica no elemento interativo dentro do card
-          function clicarCard(card) {
-            const spanTitle = card.querySelector("span[title]") || card.querySelector('span[dir="auto"]');
-            const cellFrame = card.querySelector('div[data-testid="cell-frame-container"]');
-            const roleBtn = card.querySelector('div[role="button"]') || card.querySelector('[role="gridcell"]');
-
-            // Dispara no span de título (onde o texto do nome/número está)
-            if (spanTitle) simularClique(spanTitle, "Contato Span");
-            // Dispara no container do card
-            if (cellFrame) simularClique(cellFrame, "Contato Frame");
-            // Dispara no wrapper de botão / listitem
-            if (roleBtn && roleBtn !== cellFrame) simularClique(roleBtn, "Contato Btn");
-            simularClique(card, "Contato Card");
-          }
-
           // Tenta encontrar o contato nos resultados da busca
           let encontrado = null;
+          const sufixoTel = telDigitos.length >= 8 ? telDigitos.slice(-8) : "";
 
-          for (const item of listItems) {
+          for (const item of itensValidos) {
             const cardText = (item.textContent || "").toLowerCase();
-            if (cardText.includes("arquivadas") || cardText.includes("archived"))
-              continue;
-            if (item.querySelector('[data-testid="section-header"]')) continue;
-
             const span =
               item.querySelector("span[title]") ||
               item.querySelector('span[dir="auto"]');
@@ -166,10 +226,15 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
 
             console.log(`[WAgenda]   → Resultado encontrado: "${titleText}"`);
 
-            // Se buscou pelo telefone: o primeiro resultado retornado pelo WhatsApp é o contato correto!
+            // Se buscou pelo telefone: prioriza item que contenha os dígitos do número, senão pega o primeiro válido
             if (termoBusca === telDigitos) {
-              encontrado = item;
-              break;
+              const cardDigitos = (item.textContent || "").replace(/\D/g, "");
+              if (!encontrado) encontrado = item;
+              if (sufixoTel && cardDigitos.includes(sufixoTel)) {
+                encontrado = item;
+                break;
+              }
+              continue;
             }
 
             // Se buscou pelo nome: valida se o nome confere
@@ -187,8 +252,8 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
           if (encontrado) {
             console.log("[WAgenda] Contato encontrado! Abrindo chat...");
             clicarCard(encontrado);
-            // Aguarda 2s para o chat abrir completamente antes de tentar escrever
-            setTimeout(() => executarEnvioMensagem(), 2000);
+            // Aguarda 2.2s para o chat abrir completamente antes de tentar escrever
+            setTimeout(() => executarEnvioMensagem(), 2200);
             return;
           }
 
@@ -204,8 +269,7 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
 
             setTimeout(() => {
               const currentDrawer2 =
-                document.querySelector('div[data-testid="new-chat-drawer"]') ||
-                document;
+                document.querySelector('div[data-testid="new-chat-drawer"]') || drawer;
               const items2 = currentDrawer2.querySelectorAll(
                 'div[data-testid^="list-item"]',
               );
@@ -355,8 +419,13 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
                         enviar.getAttribute("aria-disabled") !== "true"
                       ) {
                         clearInterval(intervalEnviar);
-                        enviar.click();
-                        setTimeout(finalizar, 2500);
+                        const btnProgramarAnexo = encontrarBotaoProgramar(document);
+                        if (btnProgramarAnexo && tarefa.tempo > Date.now()) {
+                          programarMensagemNativa(btnProgramarAnexo, tarefa.tempo);
+                        } else {
+                          enviar.click();
+                          setTimeout(finalizar, 2500);
+                        }
                       } else if (tentativasEnviar > 30) {
                         clearInterval(intervalEnviar);
                         if (enviar) enviar.click();
@@ -378,6 +447,182 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
           } else if (tentativasCaixa > 35) {
             clearInterval(intervalCaixa);
             falhaContato();
+          }
+        }, 200);
+      }
+
+      function encontrarBotaoProgramar(escopo = document) {
+        const icSchedule = Array.from(
+          escopo.querySelectorAll("svg title"),
+        ).find((t) => t.textContent?.trim() === "ic-schedule");
+        return (
+          escopo.querySelector('button[aria-label="Programar mensagem"]') ||
+          escopo.querySelector('button[aria-label="Schedule message"]') ||
+          icSchedule?.closest("button") ||
+          null
+        );
+      }
+
+      function cliqueUnico(el) {
+        if (!el) return;
+        el.focus?.();
+        const rect = el.getBoundingClientRect?.() || { left: 0, top: 0, width: 10, height: 10 };
+        const x = rect.left + Math.max(1, rect.width / 2);
+        const y = rect.top + Math.max(1, rect.height / 2);
+        const props = {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          detail: 1,
+          button: 0,
+          buttons: 1,
+          clientX: x,
+          clientY: y,
+          screenX: x,
+          screenY: y,
+          pointerId: 1,
+          pointerType: "mouse",
+          isPrimary: true,
+        };
+        try { el.dispatchEvent(new PointerEvent("pointerdown", props)); } catch (e) {}
+        try { el.dispatchEvent(new MouseEvent("mousedown", props)); } catch (e) {}
+        try { el.dispatchEvent(new PointerEvent("pointerup", { ...props, buttons: 0 })); } catch (e) {}
+        try { el.dispatchEvent(new MouseEvent("mouseup", { ...props, buttons: 0 })); } catch (e) {}
+        el.click?.();
+      }
+
+      function preencherDataNativa(modal, dataAlvo, concluido) {
+        const yyyy = String(dataAlvo.getFullYear());
+        const mm = String(dataAlvo.getMonth() + 1).padStart(2, "0");
+        const dd = String(dataAlvo.getDate()).padStart(2, "0");
+        const dataIso = `${yyyy}-${mm}-${dd}`;
+
+        const encontrarDateInput = () =>
+          modal.querySelector('input[name="schedule-date"], input[type="date"]');
+
+        if (encontrarDateInput()) {
+          simularDigitacao(encontrarDateInput(), dataIso);
+          return setTimeout(concluido, 250);
+        }
+
+        const dateTextbox = modal.querySelector('span[role="textbox"]');
+        if (!dateTextbox) return concluido();
+
+        const innerSpan =
+          dateTextbox.querySelector("span > span") ||
+          dateTextbox.querySelector("span") ||
+          dateTextbox;
+
+        dateTextbox.focus();
+        try {
+          dateTextbox.dispatchEvent(new FocusEvent("focus", { bubbles: false }));
+          dateTextbox.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+        } catch (e) {}
+        cliqueUnico(innerSpan);
+        if (innerSpan !== dateTextbox) {
+          cliqueUnico(dateTextbox);
+        }
+
+        let tentativas = 0;
+        const pollDateInput = setInterval(() => {
+          tentativas++;
+          const dateInput = encontrarDateInput();
+
+          if (!dateInput && tentativas === 4) {
+            cliqueUnico(dateTextbox);
+          }
+
+          if (!dateInput && tentativas < 15) return;
+          clearInterval(pollDateInput);
+
+          if (dateInput) {
+            console.log(`[WAgenda] Input schedule-date encontrado! Definindo: ${dataIso}`);
+            simularDigitacao(dateInput, dataIso);
+          } else {
+            console.warn("[WAgenda] Input schedule-date não abriu após clicar.");
+          }
+          setTimeout(concluido, 250);
+        }, 100);
+      }
+
+      function programarMensagemNativa(btnProgramar, tempoMs) {
+        simularClique(btnProgramar, "Programar Mensagem");
+
+        let tentativasModal = 0;
+        const pollModal = setInterval(() => {
+          tentativasModal++;
+          const modal = document.querySelector(
+            'div[data-testid="schedule_time_picker_modal"]',
+          );
+          if (!modal && tentativasModal < 25) return;
+          clearInterval(pollModal);
+
+          if (!modal) {
+            console.warn("[WAgenda] Modal 'Programar mensagem' do WhatsApp não abriu.");
+            return finalizar();
+          }
+
+          const dataAlvo = new Date(tempoMs || Date.now() + 60000);
+          const horaStr = `${String(dataAlvo.getHours()).padStart(2, "0")}:${String(dataAlvo.getMinutes()).padStart(2, "0")}`;
+          const mesesPt = [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+          ];
+          const dataPtEsperada = `${dataAlvo.getDate()} de ${mesesPt[dataAlvo.getMonth()]} de ${dataAlvo.getFullYear()}`;
+
+          const timeInput = modal.querySelector(
+            'input[name="schedule-time"], input[type="time"]',
+          );
+          if (timeInput) {
+            simularDigitacao(timeInput, horaStr);
+          }
+
+          const confirmarEnvio = () => {
+            setTimeout(() => {
+              const btnConfirmar = modal.querySelector(
+                'div[data-testid="schedule_time_picker_submit_container"] button[aria-label="Programar mensagem"], div[data-testid="schedule_time_picker_submit_container"] button',
+              );
+              if (
+                btnConfirmar &&
+                btnConfirmar.getAttribute("aria-disabled") !== "true"
+              ) {
+                btnConfirmar.click();
+              } else {
+                console.warn("[WAgenda] Botão confirmar programação desabilitado ou não encontrado.");
+              }
+              setTimeout(finalizar, 1200);
+            }, 350);
+          };
+
+          const dateTextbox = modal.querySelector('span[role="textbox"]');
+          const dataSpan =
+            dateTextbox?.querySelector("span > span") ||
+            dateTextbox?.querySelector("span") ||
+            dateTextbox;
+          const dataAtualTexto = (dataSpan?.textContent || "")
+            .trim()
+            .toLowerCase();
+
+          console.log(
+            `[WAgenda] Data atual no modal: "${dataAtualTexto}" | Esperada: "${dataPtEsperada.toLowerCase()}"`,
+          );
+
+          if (dataAtualTexto === dataPtEsperada.toLowerCase()) {
+            confirmarEnvio();
+          } else {
+            setTimeout(() => {
+              preencherDataNativa(modal, dataAlvo, confirmarEnvio);
+            }, 200);
           }
         }, 200);
       }
@@ -410,6 +655,15 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
           }
 
           setTimeout(() => {
+            const footer = document.querySelector("#main footer") || document;
+            const btnProgramar = encontrarBotaoProgramar(footer);
+
+            if (btnProgramar) {
+              programarMensagemNativa(btnProgramar, tarefa.tempo);
+              return;
+            }
+
+            // Fallback caso o botão nativo de programar não esteja disponível
             const enviar =
               document.querySelector('#main footer button[aria-label="Enviar"]') ||
               document.querySelector('#main footer button[aria-label="Send"]') ||
@@ -449,6 +703,6 @@ function iniciarFluxoDeEnvio(tarefa, finalizar) {
           }, 500);
         }, 250);
       }
-    }, 1500);
+    }, 200);
   }, 400);
 }

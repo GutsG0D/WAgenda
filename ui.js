@@ -1317,6 +1317,34 @@ function injetarBotaoHeader(header) {
   botoesContainer.prepend(btnAgenda);
   atualizarContadorBadge();
   btnAgenda.addEventListener("click", () => {
+    const drawerAberto = document.querySelector(
+      'div[data-testid="new-chat-drawer"]',
+    );
+    if (drawerAberto && abertoPeloAgendador) {
+      const btnVoltar =
+        drawerAberto.querySelector('button[aria-label="Voltar"]') ||
+        drawerAberto.querySelector('button[aria-label="Back"]') ||
+        Array.from(drawerAberto.querySelectorAll("svg title"))
+          .find((t) => t.textContent?.trim() === "ic-arrow-back")
+          ?.closest("button");
+
+      if (btnVoltar) {
+        btnVoltar.click();
+      } else {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            keyCode: 27,
+            which: 27,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+      return;
+    }
+
     abertoPeloAgendador = true;
 
     // Garante leitura em tempo real da aba ativa antes de decidir a ação
@@ -1379,19 +1407,24 @@ function observarGavetaNativa() {
     const drawer = document.querySelector('div[data-testid="new-chat-drawer"]');
     if (drawer) {
       gavetaEstavaAberta = true;
-      if (
-        abertoPeloAgendador &&
-        !document.getElementById("wa-painel-injetado")
-      ) {
-        document.body.classList.add("agendador-ativo");
-        injetarPainelNaGaveta(drawer);
+      if (abertoPeloAgendador) {
+        if (!document.getElementById("wa-painel-injetado")) {
+          document.body.classList.add("agendador-ativo");
+          injetarPainelNaGaveta(drawer);
+        } else if (!modoAgendamento && !drawer.querySelector("#wa-header-acoes")) {
+          injetarBotoesHeaderGaveta(drawer);
+        }
       } else if (!abertoPeloAgendador) {
+        const headerAcoes = drawer.querySelector("#wa-header-acoes");
+        if (headerAcoes) headerAcoes.remove();
         const btnFiltro = drawer.querySelector("#wa-btn-filtro");
         if (btnFiltro) btnFiltro.remove();
         const btnGerenciar = drawer.querySelector(
           "#wa-btn-gerenciar-etiquetas",
         );
         if (btnGerenciar) btnGerenciar.remove();
+        const btnRR = drawer.querySelector("#wa-btn-respostas-rapidas");
+        if (btnRR) btnRR.remove();
         drawer.classList.remove("wa-gaveta-sequestrada");
       }
     } else if (gavetaEstavaAberta) {
@@ -1403,6 +1436,133 @@ function observarGavetaNativa() {
       if (btn) btn.style.backgroundColor = "transparent";
     }
   }).observe(document.body, { childList: true, subtree: true });
+}
+
+function injetarBotoesHeaderGaveta(drawer) {
+  const header =
+    drawer.querySelector("header header") ||
+    drawer.querySelector("header") ||
+    drawer.querySelector('[role="banner"]') ||
+    drawer
+      .querySelector(
+        'button[aria-label="Número de telefone"], button[aria-label="Phone number"], button[data-tab="2"]',
+      )
+      ?.closest("header, div");
+  if (!header) {
+    console.warn("[WAgenda] Header da gaveta não encontrado para injetar botões.");
+    return;
+  }
+
+  const antigoBtn = header.querySelector("#wa-btn-filtro");
+  if (antigoBtn) antigoBtn.remove();
+
+  const btnFiltro = document.createElement("button");
+  btnFiltro.id = "wa-btn-filtro";
+  btnFiltro.setAttribute("data-wa-tooltip", "Filtrar mensagens");
+  btnFiltro.innerHTML = `
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg" style="color: var(--icon, #8696a0); transition: color 0.2s;">
+        <path d="M3 8H11M15 8H21M18 11V5M6 13H15M10 18H12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+
+  const antigoBtnGerenciar = header.querySelector("#wa-btn-gerenciar-etiquetas");
+  if (antigoBtnGerenciar) antigoBtnGerenciar.remove();
+
+  const btnGerenciar = document.createElement("button");
+  btnGerenciar.id = "wa-btn-gerenciar-etiquetas";
+  btnGerenciar.setAttribute("data-wa-tooltip", "Gerenciar etiquetas");
+  btnGerenciar.innerHTML = `
+      <svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14.25 13.71" width="20" height="20" style="color: var(--icon, #8696a0); transition: color 0.2s;">
+        <path d="M14.25,8.47l-3.28,4.62c-.27.38-.72.63-1.22.62H1.49c-.82,0-1.49-.67-1.49-1.49v-7.49c0-.82.68-1.5,1.5-1.51h3.97c.41,0,.75.34.75.75s-.34.75-.75.75H1.5v7.5h8.25l2.66-3.75-.61-.88s-.01-.02-.02-.03c0,0-.01-.02-.01-.03-.07-.1-.1-.23-.1-.36,0-.41.34-.75.75-.75.25,0,.46.12.6.3.01.01.02.02.02.03l1.21,1.72Z" fill="currentColor"/>
+        <path d="M11.78,7.56l-.02-.02h.01s.01.01.01.02Z" fill="currentColor"/>
+        <path d="M6.33,9.21l.71-.12,4.19-5.79-.84-.61-4.18,5.8.12.71h0ZM5.99,10.31c-.14.02-.27,0-.39-.09-.11-.08-.18-.2-.21-.34l-.2-1.24c-.02-.14-.02-.27.01-.4.03-.13.09-.25.16-.36L10.77.42c.08-.11.18-.2.3-.27.12-.07.25-.12.38-.14s.27-.02.4,0c.13.03.26.09.37.17l.82.6c.12.08.21.17.28.29s.11.24.13.38c.02.13.02.26,0,.39-.03.13-.08.26-.17.38l-5.38,7.46c-.08.11-.17.2-.29.27-.11.07-.24.12-.38.14l-1.24.2h0Z" fill="currentColor"/>
+      </svg>
+    `;
+
+  const dialpadTitle = Array.from(header.querySelectorAll("svg title")).find(
+    (t) => t.textContent?.trim() === "ic-dialpad",
+  );
+  const telBtn =
+    header.querySelector('button[aria-label="Número de telefone"]') ||
+    header.querySelector('button[aria-label="Phone number"]') ||
+    header.querySelector('button[data-tab="2"]') ||
+    dialpadTitle?.closest("button") ||
+    header.querySelector('button:has(path[d^="M12 23"])') ||
+    header.querySelector('span:has(button[aria-label="Número de telefone"])');
+
+  let containerPaiBotoes = null;
+  if (telBtn) {
+    // Oculta o wrapper do botão "Número de telefone" apenas enquanto .wa-gaveta-sequestrada estiver ativo
+    const spanExterno = telBtn.closest("span");
+    const itemWrapper =
+      spanExterno && spanExterno.parentElement?.tagName === "DIV"
+        ? spanExterno.parentElement
+        : telBtn.closest("div");
+    if (itemWrapper && itemWrapper.parentElement) {
+      itemWrapper.classList.add("wa-tel-btn-oculto");
+      containerPaiBotoes = itemWrapper.parentElement;
+    } else {
+      telBtn.classList.add("wa-tel-btn-oculto");
+    }
+
+    // Remover tooltips nativos do WhatsApp do contêiner e do botão original
+    telBtn.removeAttribute("title");
+    telBtn.removeAttribute("data-tooltip");
+    if (spanExterno) {
+      spanExterno.removeAttribute("aria-label");
+      spanExterno.removeAttribute("title");
+      spanExterno.removeAttribute("data-tooltip");
+    }
+  }
+
+  const antigoAcoes = header.querySelector("#wa-header-acoes");
+  if (antigoAcoes) antigoAcoes.remove();
+
+  const containerBotoes = document.createElement("div");
+  containerBotoes.id = "wa-header-acoes";
+  containerBotoes.style.cssText =
+    "display: flex; align-items: center; margin-left: auto; flex-shrink: 0; position: relative; z-index: 2;";
+
+  containerBotoes.appendChild(btnFiltro);
+  containerBotoes.appendChild(btnGerenciar);
+  atualizarEstiloBotaoFiltro(btnFiltro);
+
+  // Botão Respostas Rápidas (bolt)
+  const antigoBtnRR = header.querySelector("#wa-btn-respostas-rapidas");
+  if (antigoBtnRR) antigoBtnRR.remove();
+  const btnRR = document.createElement("button");
+  btnRR.id = "wa-btn-respostas-rapidas";
+  btnRR.setAttribute("data-wa-tooltip", "Respostas rápidas");
+  btnRR.innerHTML = SVG_BOLT;
+  containerBotoes.appendChild(btnRR);
+
+  if (containerPaiBotoes) {
+    containerPaiBotoes.appendChild(containerBotoes);
+  } else {
+    const tituloContainer = header.querySelector(
+      'div[data-testid="drawer-title-body"]',
+    );
+    const headerRow =
+      (tituloContainer && tituloContainer.parentElement) ||
+      header.querySelector(":scope > div") ||
+      header;
+    headerRow.appendChild(containerBotoes);
+  }
+
+  btnFiltro.addEventListener("click", (e) => {
+    e.stopPropagation();
+    abrirPopoverFiltro(btnFiltro);
+  });
+
+  btnGerenciar.addEventListener("click", (e) => {
+    e.stopPropagation();
+    abrirPopoverGerenciarEtiquetas(btnGerenciar);
+  });
+
+  btnRR.addEventListener("click", (e) => {
+    e.stopPropagation();
+    abrirGavetaRespostasRapidas();
+  });
 }
 
 function injetarPainelNaGaveta(drawer) {
@@ -1434,88 +1594,8 @@ function injetarPainelNaGaveta(drawer) {
     attributeFilter: ["aria-describedby"],
   });
 
-  // Injetar botão de filtro no Header
-  const header = drawer.querySelector("header");
-  if (header) {
-    const antigoBtn = header.querySelector("#wa-btn-filtro");
-    if (antigoBtn) antigoBtn.remove();
-
-    const btnFiltro = document.createElement("button");
-    btnFiltro.id = "wa-btn-filtro";
-    btnFiltro.setAttribute("data-wa-tooltip", "Filtrar mensagens");
-    btnFiltro.innerHTML = `
-      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg" style="color: var(--icon, #8696a0); transition: color 0.2s;">
-        <path d="M3 8H11M15 8H21M18 11V5M6 13H15M10 18H12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    `;
-
-    const antigoBtnGerenciar = header.querySelector(
-      "#wa-btn-gerenciar-etiquetas",
-    );
-    if (antigoBtnGerenciar) antigoBtnGerenciar.remove();
-
-    const btnGerenciar = document.createElement("button");
-    btnGerenciar.id = "wa-btn-gerenciar-etiquetas";
-    btnGerenciar.setAttribute("data-wa-tooltip", "Gerenciar etiquetas");
-    btnGerenciar.innerHTML = `
-      <svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14.25 13.71" width="20" height="20" style="color: var(--icon, #8696a0); transition: color 0.2s;">
-        <path d="M14.25,8.47l-3.28,4.62c-.27.38-.72.63-1.22.62H1.49c-.82,0-1.49-.67-1.49-1.49v-7.49c0-.82.68-1.5,1.5-1.51h3.97c.41,0,.75.34.75.75s-.34.75-.75.75H1.5v7.5h8.25l2.66-3.75-.61-.88s-.01-.02-.02-.03c0,0-.01-.02-.01-.03-.07-.1-.1-.23-.1-.36,0-.41.34-.75.75-.75.25,0,.46.12.6.3.01.01.02.02.02.03l1.21,1.72Z" fill="currentColor"/>
-        <path d="M11.78,7.56l-.02-.02h.01s.01.01.01.02Z" fill="currentColor"/>
-        <path d="M6.33,9.21l.71-.12,4.19-5.79-.84-.61-4.18,5.8.12.71h0ZM5.99,10.31c-.14.02-.27,0-.39-.09-.11-.08-.18-.2-.21-.34l-.2-1.24c-.02-.14-.02-.27.01-.4.03-.13.09-.25.16-.36L10.77.42c.08-.11.18-.2.3-.27.12-.07.25-.12.38-.14s.27-.02.4,0c.13.03.26.09.37.17l.82.6c.12.08.21.17.28.29s.11.24.13.38c.02.13.02.26,0,.39-.03.13-.08.26-.17.38l-5.38,7.46c-.08.11-.17.2-.29.27-.11.07-.24.12-.38.14l-1.24.2h0Z" fill="currentColor"/>
-      </svg>
-    `;
-
-    let containerBotoes = null;
-    const telBtn =
-      header.querySelector('button[aria-label="Número de telefone"]') ||
-      header.querySelector('button:has(path[d^="M12 23"])') ||
-      header.querySelector('span:has(button[aria-label="Número de telefone"])');
-    if (telBtn) {
-      containerBotoes = telBtn.closest("div");
-
-      // Remover tooltips nativos do WhatsApp do contêiner e do botão original
-      telBtn.removeAttribute("aria-label");
-      telBtn.removeAttribute("title");
-      telBtn.removeAttribute("data-tooltip");
-      const parentSpan = telBtn.closest("span");
-      if (parentSpan) {
-        parentSpan.removeAttribute("aria-label");
-        parentSpan.removeAttribute("title");
-        parentSpan.removeAttribute("data-tooltip");
-      }
-    }
-    if (!containerBotoes) {
-      containerBotoes = header.querySelector("div:last-child") || header;
-    }
-
-    containerBotoes.appendChild(btnFiltro);
-    containerBotoes.appendChild(btnGerenciar);
-    atualizarEstiloBotaoFiltro(btnFiltro);
-
-    // Botão Respostas Rápidas (bolt)
-    const antigoBtnRR = header.querySelector("#wa-btn-respostas-rapidas");
-    if (antigoBtnRR) antigoBtnRR.remove();
-    const btnRR = document.createElement("button");
-    btnRR.id = "wa-btn-respostas-rapidas";
-    btnRR.setAttribute("data-wa-tooltip", "Respostas rápidas");
-    btnRR.innerHTML = SVG_BOLT;
-    containerBotoes.appendChild(btnRR);
-
-    btnFiltro.addEventListener("click", (e) => {
-      e.stopPropagation();
-      abrirPopoverFiltro(btnFiltro);
-    });
-
-    btnGerenciar.addEventListener("click", (e) => {
-      e.stopPropagation();
-      abrirPopoverGerenciarEtiquetas(btnGerenciar);
-    });
-
-    btnRR.addEventListener("click", (e) => {
-      e.stopPropagation();
-      abrirGavetaRespostasRapidas();
-    });
-  }
+  // Injetar botões de filtro, etiquetas e respostas rápidas no Header
+  injetarBotoesHeaderGaveta(drawer);
 
   const painel = document.createElement("div");
   painel.id = "wa-painel-injetado";
@@ -1558,9 +1638,9 @@ function injetarPainelNaGaveta(drawer) {
     });
   }
 
-  if (pularPainelEIrDiretoParaBusca) {
-    painel.style.display = "none";
-    drawer.classList.remove("wa-gaveta-sequestrada");
+  function ocultarBotoesHeaderGaveta() {
+    const headerAcoes = drawer.querySelector("#wa-header-acoes");
+    if (headerAcoes) headerAcoes.style.setProperty("display", "none", "important");
     const btnFiltro = drawer.querySelector("#wa-btn-filtro");
     if (btnFiltro) btnFiltro.style.setProperty("display", "none", "important");
     const btnGerenciar = drawer.querySelector("#wa-btn-gerenciar-etiquetas");
@@ -1568,6 +1648,12 @@ function injetarPainelNaGaveta(drawer) {
       btnGerenciar.style.setProperty("display", "none", "important");
     const btnRR = drawer.querySelector("#wa-btn-respostas-rapidas");
     if (btnRR) btnRR.style.setProperty("display", "none", "important");
+  }
+
+  if (pularPainelEIrDiretoParaBusca) {
+    painel.style.display = "none";
+    drawer.classList.remove("wa-gaveta-sequestrada");
+    ocultarBotoesHeaderGaveta();
     mudarTituloGaveta(drawer, "Agendar nova mensagem");
     modoAgendamento = true;
     pularPainelEIrDiretoParaBusca = false;
@@ -1585,14 +1671,7 @@ function injetarPainelNaGaveta(drawer) {
     .addEventListener("click", () => {
       painel.style.display = "none";
       drawer.classList.remove("wa-gaveta-sequestrada");
-      const btnFiltro = drawer.querySelector("#wa-btn-filtro");
-      if (btnFiltro)
-        btnFiltro.style.setProperty("display", "none", "important");
-      const btnGerenciar = drawer.querySelector("#wa-btn-gerenciar-etiquetas");
-      if (btnGerenciar)
-        btnGerenciar.style.setProperty("display", "none", "important");
-      const btnRR = drawer.querySelector("#wa-btn-respostas-rapidas");
-      if (btnRR) btnRR.style.setProperty("display", "none", "important");
+      ocultarBotoesHeaderGaveta();
       mudarTituloGaveta(drawer, "Agendar nova mensagem");
       modoAgendamento = true;
 
@@ -2144,6 +2223,161 @@ function resetarModalEstado() {
   }
 }
 
+function formatarDatetimeLocal(date) {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const min = String(date.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+function obterLimitesAgendamento() {
+  const agora = new Date();
+  const minDate = new Date(agora.getTime() + 10 * 60 * 1000);
+  minDate.setSeconds(0, 0);
+
+  // Dia 1 = hoje, Dia 15 = hoje + 14 dias às 23:59:59.999
+  const maxDate = new Date(
+    agora.getFullYear(),
+    agora.getMonth(),
+    agora.getDate() + 14,
+    23,
+    59,
+    59,
+    999,
+  );
+
+  return {
+    minMs: minDate.getTime(),
+    maxMs: maxDate.getTime(),
+    minStr: formatarDatetimeLocal(minDate),
+    maxStr: formatarDatetimeLocal(maxDate),
+  };
+}
+
+function preencherOpcoesSelectNumerico(selectEl, inicio, fim, valorPreferido) {
+  if (!selectEl) return "";
+  const prev = valorPreferido ?? selectEl.value;
+  selectEl.innerHTML = "";
+  for (let i = inicio; i <= fim; i++) {
+    const val = String(i).padStart(2, "0");
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = val;
+    selectEl.appendChild(opt);
+  }
+  if (prev && Array.from(selectEl.options).some((o) => o.value === prev)) {
+    selectEl.value = prev;
+  } else if (selectEl.options.length > 0) {
+    selectEl.selectedIndex = 0;
+  }
+  return selectEl.value;
+}
+
+function sincronizarDataHoraModal(valorInicial) {
+  const diaInput = document.getElementById("wa-modal-data-dia");
+  const horaSelect = document.getElementById("wa-modal-data-hora");
+  const minutoSelect = document.getElementById("wa-modal-data-minuto");
+  const hiddenInput = document.getElementById("wa-modal-data");
+  if (!diaInput || !horaSelect || !minutoSelect || !hiddenInput) return;
+
+  const { minStr, maxStr } = obterLimitesAgendamento();
+  const [minDiaStr, minTimeStr] = minStr.split("T");
+  const [maxDiaStr] = maxStr.split("T");
+  const [minHStr, minMStr] = minTimeStr.split(":");
+  const minH = Number(minHStr);
+  const minM = Number(minMStr);
+
+  diaInput.min = minDiaStr;
+  diaInput.max = maxDiaStr;
+
+  let prefHora = horaSelect.value;
+  let prefMinuto = minutoSelect.value;
+
+  if (typeof valorInicial === "string" && valorInicial.includes("T")) {
+    const [d, t] = valorInicial.split("T");
+    diaInput.value = d || minDiaStr;
+    if (t && t.includes(":")) {
+      const [h, m] = t.split(":");
+      prefHora = h;
+      prefMinuto = m;
+    }
+  } else if (!diaInput.value) {
+    diaInput.value = minDiaStr;
+    prefHora = minHStr;
+    prefMinuto = minMStr;
+  }
+
+  const ehDiaMinimo = diaInput.value === minDiaStr;
+  const horaInicio = ehDiaMinimo ? minH : 0;
+  const horaAtual = preencherOpcoesSelectNumerico(
+    horaSelect,
+    horaInicio,
+    23,
+    prefHora,
+  );
+
+  const minInicio =
+    ehDiaMinimo && Number(horaAtual) === minH ? minM : 0;
+  const minAtual = preencherOpcoesSelectNumerico(
+    minutoSelect,
+    minInicio,
+    59,
+    prefMinuto,
+  );
+
+  hiddenInput.value =
+    diaInput.value && horaAtual && minAtual
+      ? `${diaInput.value}T${horaAtual}:${minAtual}`
+      : "";
+
+  atualizarLimitesEBotaoModal();
+}
+
+function atualizarLimitesEBotaoModal() {
+  const dateInput = document.getElementById("wa-modal-data");
+  const salvarBtn = document.getElementById("wa-salvar-btn");
+  if (!dateInput) return;
+
+  const { minMs, maxMs } = obterLimitesAgendamento();
+
+  if (!salvarBtn) return;
+
+  const valor = dateInput.value;
+  if (!valor) {
+    salvarBtn.disabled = true;
+    salvarBtn.setAttribute(
+      "data-wa-tooltip",
+      "Selecione uma data (mín. +10 min e máx. 15 dias)",
+    );
+    return;
+  }
+
+  const ts = new Date(valor).getTime();
+  if (isNaN(ts) || ts < minMs) {
+    salvarBtn.disabled = true;
+    salvarBtn.setAttribute(
+      "data-wa-tooltip",
+      "A data mínima é agora + 10 minutos",
+    );
+  } else if (ts > maxMs) {
+    salvarBtn.disabled = true;
+    salvarBtn.setAttribute(
+      "data-wa-tooltip",
+      "A data máxima é de até 15 dias (contando hoje como dia 1)",
+    );
+  } else {
+    salvarBtn.disabled = false;
+    salvarBtn.setAttribute(
+      "data-wa-tooltip",
+      editingMessageId
+        ? "Salvar alterações na mensagem agendada"
+        : "Confirmar Agendamento",
+    );
+  }
+}
+
 function abrirModalAgendamento() {
   resetarModalEstado();
   document.getElementById("wa-modal-overlay").style.display = "flex";
@@ -2154,10 +2388,7 @@ function abrirModalAgendamento() {
     msgInput.dispatchEvent(new Event("input"));
   }
 
-  const dateInput = document.getElementById("wa-modal-data");
-  if (tempScheduleDate && dateInput) {
-    dateInput.value = tempScheduleDate;
-  }
+  sincronizarDataHoraModal(tempScheduleDate || "");
 
   const hiddenEtiqueta = document.getElementById("wa-modal-etiqueta-valor");
   const hiddenCor = document.getElementById("wa-modal-etiqueta-cor-valor");
@@ -2220,8 +2451,7 @@ function abrirModalEdicaoAgendamento(id) {
         msgInput.style.height = msgInput.scrollHeight + "px";
       }
 
-      const dateInput = document.getElementById("wa-modal-data");
-      if (dateInput) dateInput.value = tempScheduleDate;
+      sincronizarDataHoraModal(tempScheduleDate);
 
       const hiddenEtiqueta = document.getElementById("wa-modal-etiqueta-valor");
       const hiddenCor = document.getElementById("wa-modal-etiqueta-cor-valor");
@@ -2329,16 +2559,24 @@ function injetarModalEstilos() {
       <label>Agendado por:</label>
       <input type="text" id="wa-modal-agendador" placeholder="Digite seu nome">
       <label>Data e Hora:</label>
-      <div class="wa-modal-data-container" style="position: relative; display: flex; align-items: center; width: 100%;">
-        <input type="datetime-local" id="wa-modal-data" style="width: 100%; padding-right: 40px; box-sizing: border-box;">
-        <span class="wa-calendar-icon-wrapper" style="position: absolute; right: 12px; pointer-events: none; display: flex; align-items: center; justify-content: center; z-index: 1; color: var(--icon, #8696a0); transition: color 0.2s;">
-          <svg width="20" height="20" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" fill="none">
-            <path fill="currentColor" d="M17.25 23.75a1.25 1.25 0 11-2.5 0 1.25 1.25 0 012.5 0z"/>
-            <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 17.462a2 2 0 112 2V20.5"/>
-            <path stroke="currentColor" stroke-linejoin="round" stroke-width="2" d="M5 8a2 2 0 012-2h18a2 2 0 012 2v18a2 2 0 01-2 2H7a2 2 0 01-2-2V8z"/>
-            <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h22M21 8V4M11 8V4"/>
-          </svg>
-        </span>
+      <div class="wa-modal-datetime-row">
+        <div class="wa-modal-data-container" style="position: relative; display: flex; align-items: center; flex: 1;">
+          <input type="date" id="wa-modal-data-dia" style="width: 100%; padding-right: 40px; box-sizing: border-box;">
+          <span class="wa-calendar-icon-wrapper" style="position: absolute; right: 12px; pointer-events: none; display: flex; align-items: center; justify-content: center; z-index: 1; color: var(--icon, #8696a0); transition: color 0.2s;">
+            <svg width="20" height="20" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" fill="none">
+              <path fill="currentColor" d="M17.25 23.75a1.25 1.25 0 11-2.5 0 1.25 1.25 0 012.5 0z"/>
+              <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 17.462a2 2 0 112 2V20.5"/>
+              <path stroke="currentColor" stroke-linejoin="round" stroke-width="2" d="M5 8a2 2 0 012-2h18a2 2 0 012 2v18a2 2 0 01-2 2H7a2 2 0 01-2-2V8z"/>
+              <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h22M21 8V4M11 8V4"/>
+            </svg>
+          </span>
+        </div>
+        <div class="wa-modal-time-group">
+          <select id="wa-modal-data-hora" class="wa-time-select" title="Hora"></select>
+          <span class="wa-time-sep">:</span>
+          <select id="wa-modal-data-minuto" class="wa-time-select" title="Minuto"></select>
+        </div>
+        <input type="hidden" id="wa-modal-data" value="">
       </div>
       <label>Etiqueta (opcional):</label>
       <div class="wa-modal-etiquetas-container" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
@@ -2431,6 +2669,20 @@ function injetarModalEstilos() {
 
   inicializarEventosEtiquetasModal();
   injetarModalImportarPdf();
+
+  const modalDiaInput = document.getElementById("wa-modal-data-dia");
+  const modalHoraSelect = document.getElementById("wa-modal-data-hora");
+  const modalMinutoSelect = document.getElementById("wa-modal-data-minuto");
+  if (modalDiaInput) {
+    modalDiaInput.addEventListener("input", () => sincronizarDataHoraModal());
+    modalDiaInput.addEventListener("change", () => sincronizarDataHoraModal());
+  }
+  if (modalHoraSelect) {
+    modalHoraSelect.addEventListener("change", () => sincronizarDataHoraModal());
+  }
+  if (modalMinutoSelect) {
+    modalMinutoSelect.addEventListener("change", () => sincronizarDataHoraModal());
+  }
 
   // Inicializa Eventos de Anexo
   const anexoInput = document.getElementById("wa-modal-anexo-input");
@@ -2876,8 +3128,13 @@ function injetarModalEstilos() {
       return;
     }
     const scheduleTime = new Date(data).getTime();
-    if (scheduleTime <= Date.now()) {
-      alert("A data deve ser no futuro.");
+    const { minMs, maxMs } = obterLimitesAgendamento();
+    if (isNaN(scheduleTime) || scheduleTime < minMs) {
+      alert("A data e hora devem ser no mínimo 10 minutos à frente do horário atual.");
+      return;
+    }
+    if (scheduleTime > maxMs) {
+      alert("A data limite para agendamento é de até 15 dias (contando hoje como dia 1).");
       return;
     }
 
@@ -3007,8 +3264,9 @@ function injetarModalEstilos() {
         imgUrl = "";
         resetarModalEstado();
 
-        document.getElementById("btn-agenda-wa").click();
+        renderizarLista();
         atualizarContadorBadge();
+        setTimeout(() => processarFila(), 300);
       },
     );
   });
@@ -4253,12 +4511,28 @@ function confirmarAgendamentoEmLotePdf() {
     horarioEnvio,
   );
 
+  const { minMs, maxMs } = obterLimitesAgendamento();
+  if (dadosEnvio.timestamp < minMs) {
+    alert(
+      "A data/hora de disparo calculada deve ser no mínimo 10 minutos à frente do horário atual.",
+    );
+    return;
+  }
+  if (dadosEnvio.timestamp > maxMs) {
+    alert(
+      "A data de disparo ultrapassa o limite de 15 dias permitido pelo WhatsApp (contando hoje como dia 1).",
+    );
+    return;
+  }
+
   const dataList = selecionados.map((paciente, idx) => {
     const msgTexto = gerarMensagemPaciente(template, paciente, agendaPdfDados);
+    const telRawPdf = paciente.telefoneEscolhido || paciente.telefones[0] || "";
+    const telDigitosPdf = telRawPdf.replace(/\D/g, "");
     return {
       id: `msg_${Date.now()}_${idx}`,
       nome: paciente.nome,
-      telefone: paciente.telefoneEscolhido || paciente.telefones[0] || "",
+      telefone: telDigitosPdf,
       agendador: "Agendador SUS",
       criadoEm: Date.now(),
       imagem: "",
@@ -4298,8 +4572,9 @@ function confirmarAgendamentoEmLotePdf() {
       atualizarContadorBadge();
 
       mostrarToastNotificacao(
-        `✅ ${dataList.length} mensagens agendadas com sucesso para ${dadosEnvio.dataFormatada} às ${dadosEnvio.horaEnvioStr}!`,
+        `⏳ Programando ${dataList.length} mensagens no WhatsApp Web para ${dadosEnvio.dataFormatada} às ${dadosEnvio.horaEnvioStr}...`,
       );
+      setTimeout(() => processarFila(), 300);
     },
   );
 }

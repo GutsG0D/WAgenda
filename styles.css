@@ -1,9 +1,22 @@
 /* WAgenda Stylesheet */
 
-.wa-gaveta-sequestrada > :not(header):not(#wa-painel-injetado) {
+.wa-gaveta-sequestrada > :not(header):not(#wa-painel-injetado):not(:has(header)) {
   display: none !important;
 }
+.wa-gaveta-sequestrada > div:has(header),
+.wa-gaveta-sequestrada div[data-testid="network_directory_slide_picker"],
+.wa-gaveta-sequestrada div[data-testid="new_chat_contact_picker_contents"] {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+.wa-gaveta-sequestrada div[data-testid="new_chat_contact_picker_contents"] > :not(header),
+.wa-gaveta-sequestrada div[data-testid="network_directory_slide_page"] {
+  display: none !important;
+}
+.wa-gaveta-sequestrada .wa-tel-btn-oculto,
 .wa-gaveta-sequestrada button[aria-label="Número de telefone"],
+.wa-gaveta-sequestrada button[data-tab="2"],
 .wa-gaveta-sequestrada button:has(path[d^="M12 23"]) {
   display: none !important;
 }
@@ -65,11 +78,11 @@ body.agendador-ativo .rel-ponteiros {
 #wa-painel-injetado {
   position: relative;
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   background-color: var(--WDS-surface-default, #111b21);
   display: flex;
   flex-direction: column;
-  height: 100%;
 }
 #wa-painel-conteudo-scroll {
   flex: 1;
@@ -1429,10 +1442,12 @@ body.agendador-ativo .rel-ponteiros {
       var(--WDS-content-action-default, #00a884)
     );
 }
-.wa-modal input[type="datetime-local"] {
+.wa-modal input[type="datetime-local"],
+.wa-modal input[type="date"] {
   position: relative;
 }
-.wa-modal input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+.wa-modal input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+.wa-modal input[type="date"]::-webkit-calendar-picker-indicator {
   position: absolute;
   top: 0;
   right: 0;
@@ -1442,6 +1457,41 @@ body.agendador-ativo .rel-ponteiros {
   cursor: pointer;
   z-index: 2;
   background: none;
+}
+.wa-modal-datetime-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.wa-modal-time-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.wa-time-select {
+  background: var(--WDS-surface-highlight, #2a3942);
+  border: 1px solid var(--WDS-lines-outline-default, rgba(134, 150, 160, 0.15));
+  color: var(--primary-strong, var(--primary, #e9edef));
+  padding: 10px 8px;
+  border-radius: 4px;
+  outline: none;
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.wa-time-select:focus {
+  border: 1px solid
+    var(
+      --WDS-persistent-always-branded,
+      var(--WDS-content-action-default, #00a884)
+    );
+}
+.wa-time-sep {
+  color: var(--secondary, #8696a0);
+  font-weight: 700;
+  font-size: 15px;
 }
 .wa-modal-data-container:hover .wa-calendar-icon-wrapper {
   color: var(--primary-strong, var(--primary, #d1d7db)) !important;
@@ -1468,6 +1518,11 @@ body.agendador-ativo .rel-ponteiros {
 }
 .wa-btn:hover {
   filter: brightness(0.9);
+}
+.wa-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
 }
 .wa-close {
   color: var(--secondary, #8696a0);
